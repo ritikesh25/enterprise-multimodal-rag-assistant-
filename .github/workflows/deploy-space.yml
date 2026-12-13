@@ -1,0 +1,40 @@
+name: Deploy demo to Hugging Face Spaces
+# Needs: repository secret HF_TOKEN (write token) and repository variable HF_SPACE (e.g. yourname/enterprise-rag-demo).
+# Optional secret ANTHROPIC_API_KEY: copied into the Space's secrets on each deploy.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HF_SPACE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Assemble Space
+        run: |
+          mkdir -p space/deploy/space
+          cp -r src api ui requirements.txt space/
+          cp deploy/space/Dockerfile space/Dockerfile
+          cp deploy/space/start.sh space/deploy/space/start.sh
+          cp deploy/space/README.md space/README.md
+      - name: Push to Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          pip install -q huggingface_hub
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          api, space = HfApi(token=os.environ["HF_TOKEN"]), os.environ["HF_SPACE"]
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          if os.environ.get("ANTHROPIC_API_KEY"):
+              api.add_space_secret(space, "ANTHROPIC_API_KEY", os.environ["ANTHROPIC_API_KEY"])
+          api.upload_folder(folder_path="space", repo_id=space, repo_type="space",
+                            commit_message=f"Deploy {os.environ.get('GITHUB_SHA', '')[:7]}")
+          print(f"Deployed: https://huggingface.co/spaces/{space}")
+          PY

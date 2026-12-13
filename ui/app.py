@@ -9,6 +9,26 @@ API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="Enterprise RAG Assistant", layout="wide")
 st.title("Enterprise Multimodal RAG Assistant")
 ICON = {"text": "📄", "table": "📊", "image": "🖼️", "audio": "🎧"}
+SAMPLE_QUESTIONS = [
+    "Which quarter of 2025 had the highest revenue?",
+    "What is the churn rate in Europe?",
+    "What does control SEC-4471 require?",
+    "How long are financial records retained?",
+    "How long is parental leave?",
+]
+
+
+class APIError(Exception):
+    pass
+
+
+def client_headers() -> dict:
+    """Forward the visitor's IP so the API can rate-limit per person, not per Streamlit server."""
+    try:
+        fwd = st.context.headers.get("X-Forwarded-For") or st.context.ip_address or ""
+    except Exception:
+        fwd = ""
+    return {"X-Forwarded-For": fwd} if fwd else {}
 
 
 def where(c: dict) -> str:
@@ -25,7 +45,10 @@ def show_image(path: str | None):
 
 
 def stream_answer(payload: dict, state: dict):
-    with httpx.stream("POST", f"{API}/query/stream", json=payload, timeout=300) as r:
+    with httpx.stream("POST", f"{API}/query/stream", json=payload, headers=client_headers(), timeout=300) as r:
+        if r.status_code != 200:
+            r.read()
+            raise APIError(r.json().get("detail", f"Error {r.status_code}"))
         for line in r.iter_lines():
             if not line.startswith("data: "):
                 continue
@@ -36,21 +59,32 @@ def stream_answer(payload: dict, state: dict):
                 state.update(event)
 
 
+try:
+    health = httpx.get(f"{API}/health", timeout=5).json()
+except Exception:
+    health = {}
+
 with st.sidebar:
-    st.header("Ingest documents")
-    try:
-        health = httpx.get(f"{API}/health", timeout=5).json()
-    except Exception:
-        health = {}
-    types = [t.lstrip(".") for t in health.get("supported", [".pdf", ".png", ".jpg", ".jpeg", ".webp"])]
-    files = st.file_uploader("PDFs, images" + (" or audio" if health.get("audio") else ""), type=types,
-                             accept_multiple_files=True)
-    if st.button("Index", disabled=not files):
-        for f in files:
-            with st.spinner(f"Parsing and indexing {f.name}..."):
-                r = httpx.post(f"{API}/ingest", files={"file": (f.name, f.getvalue())}, timeout=1800)
-            st.write(r.json())
-    st.caption(f"Model: {health.get('model', 'API not reachable')}")
+    if health.get("demo"):
+        st.header("Public demo")
+        st.markdown(
+            "Preloaded with 5 sample enterprise PDFs: two annual reports, a security policy, a superseded draft "
+            "policy and an HR handbook, with tables and a chart. Uploads are off here; "
+            "[run it locally](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-) to use your own files.")
+        st.caption("Limited to a few questions per hour per visitor.")
+    elif health:
+        st.header("Ingest documents")
+        types = [t.lstrip(".") for t in health.get("supported", [".pdf", ".png", ".jpg", ".jpeg", ".webp"])]
+        files = st.file_uploader("PDFs, images" + (" or audio" if health.get("audio") else ""), type=types,
+                                 accept_multiple_files=True)
+        if st.button("Index", disabled=not files):
+            for f in files:
+                with st.spinner(f"Parsing and indexing {f.name}..."):
+                    r = httpx.post(f"{API}/ingest", files={"file": (f.name, f.getvalue())}, timeout=1800)
+                st.write(r.json())
+    else:
+        st.info("The backend is starting up (loading models and sample documents). Refresh in a minute.")
+    st.caption(f"Model: {health.get('model', 'not connected')}")
 
 if "history" not in st.session_state:
     st.session_state.history = []
@@ -58,12 +92,25 @@ if "history" not in st.session_state:
 for role, content in st.session_state.history:
     st.chat_message(role).markdown(content)
 
-if question := st.chat_input("Ask about your documents, tables, charts or recordings"):
+picked = None
+if health.get("demo") and not st.session_state.history:
+    st.markdown("**Try a sample question:**")
+    cols = st.columns(len(SAMPLE_QUESTIONS))
+    for col, q in zip(cols, SAMPLE_QUESTIONS):
+        if col.button(q, use_container_width=True):
+            picked = q
+
+typed = st.chat_input("Ask about your documents, tables, charts or recordings")
+if question := (typed or picked):
     st.chat_message("user").markdown(question)
     history = [{"role": r, "content": c} for r, c in st.session_state.history]
     state: dict = {}
     with st.chat_message("assistant"):
-        answer = st.write_stream(stream_answer({"question": question, "history": history}, state))
+        try:
+            answer = st.write_stream(stream_answer({"question": question, "history": history}, state))
+        except APIError as e:
+            st.warning(str(e))
+            st.stop()
         if state.get("search_query") and state["search_query"] != question:
             st.caption(f"Searched for: {state['search_query']}")
         cites = state.get("citations", [])

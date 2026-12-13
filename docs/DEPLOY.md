@@ -3,6 +3,20 @@
 Every push to `main` publishes a Docker image to GitHub Container Registry
 (`ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant-`), built by `.github/workflows/docker.yml`.
 
+## Free public demo: Hugging Face Spaces
+
+The free CPU Space (2 vCPU, 16 GB RAM) fits the whole stack in one container: embedded Qdrant on local disk, FastAPI and Streamlit, with all models baked into the image (`deploy/space/Dockerfile`). Pushes to `main` redeploy it through `.github/workflows/deploy-space.yml`.
+
+One-time setup:
+1. Create a Hugging Face account and a **write** access token (Settings, Access Tokens).
+2. In this GitHub repo, under Settings, Secrets and variables, Actions:
+   - secret `HF_TOKEN` = the token
+   - secret `ANTHROPIC_API_KEY` = your API key (the workflow copies it into the Space's secrets)
+   - variable `HF_SPACE` = `<hf-username>/enterprise-rag-demo`
+3. Run the workflow from the Actions tab (or push to `main`). The first build takes about 10 minutes.
+
+Demo safeguards (`DEMO_MODE=true`): the sample corpus is preloaded, uploads are disabled, each visitor gets 10 questions an hour, there are 300 questions a day in total, questions are capped at 500 characters, answers at 600 tokens, and it uses a small, cheap model (`claude-haiku-5-5`). With those caps the worst case is roughly 300 questions × ~4k tokens a day; set a monthly spend limit in the Anthropic console as a hard stop. Free Spaces sleep after 48 hours without visitors and wake on the next visit.
+
 ## Option A: a single cloud VM (simplest, about $10-20/month)
 
 Works on any VM with 4 GB RAM or more (AWS Lightsail/EC2, GCP e2-medium, Azure B2s, Hetzner CX22).

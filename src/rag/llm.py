@@ -40,7 +40,7 @@ class AnthropicLLM:
         import anthropic
 
         self.client = anthropic.Anthropic(api_key=s.anthropic_api_key)
-        self.model, self.last_usage = s.llm_model, {}
+        self.model, self.last_usage, self.max_tokens = s.llm_model, {}, s.max_output_tokens
 
     def _args(self, system, user, images):
         content = []
@@ -48,7 +48,7 @@ class AnthropicLLM:
             data, mime = _b64(p)
             content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
         content.append({"type": "text", "text": user})
-        return {"model": self.model, "max_tokens": 1024, "system": system,
+        return {"model": self.model, "max_tokens": self.max_tokens, "system": system,
                 "messages": [{"role": "user", "content": content}]}
 
     def _usage(self, u):
@@ -70,7 +70,7 @@ class OpenAILLM:
         from openai import OpenAI
 
         self.client = OpenAI(api_key=s.openai_api_key)
-        self.model, self.last_usage = s.llm_model, {}
+        self.model, self.last_usage, self.max_tokens = s.llm_model, {}, s.max_output_tokens
 
     def _messages(self, system, user, images):
         content = [{"type": "text", "text": user}]
@@ -80,12 +80,12 @@ class OpenAILLM:
         return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
     def complete(self, system, user, images=None):
-        r = self.client.chat.completions.create(model=self.model, messages=self._messages(system, user, images))
+        r = self.client.chat.completions.create(model=self.model, max_completion_tokens=self.max_tokens, messages=self._messages(system, user, images))
         self.last_usage = {"input": r.usage.prompt_tokens, "output": r.usage.completion_tokens} if r.usage else {}
         return r.choices[0].message.content or ""
 
     def stream(self, system, user, images=None):
-        chunks = self.client.chat.completions.create(model=self.model, stream=True,
+        chunks = self.client.chat.completions.create(model=self.model, stream=True, max_completion_tokens=self.max_tokens,
                                                      stream_options={"include_usage": True},
                                                      messages=self._messages(system, user, images))
         for ch in chunks:

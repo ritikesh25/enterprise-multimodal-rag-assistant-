@@ -97,6 +97,9 @@ PYTHONPATH=src python -m rag.evaluation                    # + faithfulness, ans
 
 ## Deploy
 
+A free public demo runs on Hugging Face Spaces (one container, preloaded sample documents, rate limited); setup is in [docs/DEPLOY.md](docs/DEPLOY.md#free-public-demo-hugging-face-spaces).
+
+
 See [docs/DEPLOY.md](docs/DEPLOY.md): one-command VM deploy with the published GHCR image, or managed containers with Qdrant Cloud.
 
 ## Tests

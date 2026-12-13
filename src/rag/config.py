@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
 
     qdrant_url: str = "http://localhost:6333"
+    qdrant_path: str | None = None  # embedded Qdrant on disk (single-container deploys); overrides qdrant_url
     collection: str = "enterprise_docs"
     image_dir: str = "data/images"
 
@@ -32,7 +33,14 @@ class Settings(BaseSettings):
     rewrite_queries: bool = True  # turn follow-ups into standalone questions
     max_images_in_prompt: int = 3
     caption_images: bool = True
+    max_output_tokens: int = 1024
     enable_audio: bool = False
+
+    # Public demo safeguards
+    demo_mode: bool = False  # preload the sample corpus, disable uploads
+    rate_limit_per_ip: int = 10  # questions per IP per hour
+    daily_question_cap: int = 300  # questions per day across all users
+    max_question_chars: int = 500
     whisper_model: str = "base"
 
 

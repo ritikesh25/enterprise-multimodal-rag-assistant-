@@ -42,3 +42,6 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with: { context: ., push: false, cache-from: "type=gha", cache-to: "type=gha,mode=max" }
+      - name: Build the Hugging Face Space image (bakes in the models)
+        uses: docker/build-push-action@v6
+        with: { context: ., file: deploy/space/Dockerfile, push: false }

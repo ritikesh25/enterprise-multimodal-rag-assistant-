@@ -47,8 +47,22 @@ docker compose up --build     # UI on :8501, API on :8000
 - [x] M1: PDF text RAG with citations, provider switch, Docker, CI
 - [x] M2: Tables and images (table markdown, vision captions, CLIP image embeddings, multimodal answers)
 - [x] M3: Hybrid dense + sparse search, RRF, cross-encoder reranking, query rewriting
-- [ ] M4: Evaluation harness (RAGAS, recall@k, MRR) in CI with ablation results
+- [x] M4: Evaluation harness (retrieval metrics + LLM-judged RAGAS-style metrics) with ablations in CI
 - [ ] M5: Tracing (Langfuse), audio ingestion, demo video, cloud deploy
+
+## Evaluation
+
+A deterministic test corpus (`src/rag/evaluation/corpus.py`) generates three enterprise PDFs with prose, ruled tables and a bar chart, and `eval/golden.jsonl` holds 15 labelled questions (answer + relevant file/page, and modality where it matters, for example a fact that only exists in the chart).
+
+```bash
+PYTHONPATH=src python -m rag.evaluation --retrieval-only   # no API key: hit@k, recall@5, MRR, nDCG@5
+PYTHONPATH=src python -m rag.evaluation                    # + faithfulness, answer correctness, context relevance
+```
+
+- **Retrieval metrics:** hit@1, hit@3, recall@5, MRR, nDCG@5.
+- **Generation metrics:** LLM-as-judge versions of the RAGAS metrics (faithfulness, answer correctness, context relevance). They work with any configured provider, including a local Ollama judge. Each run also writes `ragas_dataset.jsonl` in the RAGAS schema, so you can score the same answers with the `ragas` library.
+- **Ablations:** every run compares `dense`, `hybrid` (dense + BM25) and `hybrid_rerank` (+ cross-encoder) and writes `eval/results/results.md`.
+- **CI gate:** the `retrieval-eval` job runs the real models on every push, posts the ablation table to the job summary, and fails if recall@5 drops below 0.8.
 
 ## Tests
 

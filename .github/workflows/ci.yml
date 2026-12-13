@@ -9,3 +9,28 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install pymupdf pdfplumber pillow pydantic-settings "qdrant-client[fastembed]" httpx pytest
       - run: pytest -q
+
+  retrieval-eval:
+    # Real embedding, BM25 and reranker models on the generated corpus; no LLM or API key needed.
+    runs-on: ubuntu-latest
+    env:
+      FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
+      RERANK_MODEL: Xenova/ms-marco-MiniLM-L-6-v2  # small cross-encoder keeps CI fast
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/fastembed
+          key: fastembed-${{ hashFiles('src/rag/config.py', '.github/workflows/ci.yml') }}
+      - run: pip install pymupdf pdfplumber pillow pydantic-settings "qdrant-client[fastembed]" httpx
+      - run: python -m rag.evaluation --retrieval-only --min-recall 0.8 --out eval/results
+      - if: always()
+        run: |
+          echo "## Retrieval evaluation (15 golden questions)" >> "$GITHUB_STEP_SUMMARY"
+          cat eval/results/results.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: eval-results, path: eval/results }

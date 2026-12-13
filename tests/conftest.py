@@ -58,6 +58,8 @@ class FakeLLM:
 
     def complete(self, system, user, images=None):
         self.calls.append({"system": system, "user": user, "images": images or []})
+        if "evaluator" in system:
+            return '{"supported": 2, "total": 2, "score": 1.0, "relevant": 1, "total": 2}'
         if "Standalone query" in user:
             return "What was revenue in Q3?"
         if "Describe this image" in user:

@@ -1,7 +1,7 @@
 # Deploying
 
 Every push to `main` publishes a Docker image to GitHub Container Registry
-(`ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant-`), built by `.github/workflows/docker.yml`.
+(`ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant`), built by `.github/workflows/docker.yml`.
 
 ## Free public demo: Hugging Face Spaces
 

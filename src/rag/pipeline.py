@@ -3,9 +3,15 @@ import re
 from dataclasses import dataclass
 
 from .config import Settings
+from .embeddings import Reranker
 from .fusion import reciprocal_rank_fusion
 from .llm import LLM
 from .store import VectorStore
+
+REWRITE_SYSTEM = (
+    "Rewrite the user's latest question into a single standalone search query, resolving pronouns and "
+    "references using the conversation. Keep names, numbers and IDs exactly. Output only the query."
+)
 
 SYSTEM = (
     "You are an enterprise knowledge assistant. Answer ONLY from the numbered context passages "
@@ -21,6 +27,7 @@ class Answer:
     text: str
     citations: list[dict]
     contexts: list[dict]
+    search_query: str = ""
 
 
 def _label(c: dict) -> str:
@@ -48,21 +55,41 @@ def extract_citations(text: str, contexts: list[dict]) -> list[dict]:
 
 
 class RAGPipeline:
-    def __init__(self, settings: Settings, store: VectorStore, llm: LLM):
-        self.s, self.store, self.llm = settings, store, llm
+    """rewrite -> hybrid (dense + BM25) + CLIP image search -> RRF -> cross-encoder rerank -> generate."""
 
-    def retrieve(self, question: str, k: int | None = None) -> list[dict]:
+    def __init__(self, settings: Settings, store: VectorStore, llm: LLM, reranker: Reranker | None = None):
+        self.s, self.store, self.llm, self.reranker = settings, store, llm, reranker
+
+    def rewrite(self, question: str, history: list[dict] | None) -> str:
+        if not (history and self.s.rewrite_queries):
+            return question
+        convo = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
+        out = self.llm.complete(REWRITE_SYSTEM, f"Conversation:\n{convo}\n\nLatest question: {question}\nStandalone query:")
+        return out.strip().strip('"') or question
+
+    def retrieve(self, query: str, k: int | None = None) -> list[dict]:
         k = k or self.s.top_k
-        text_hits = self.store.search_text(question, k)
-        image_hits = self.store.search_images(question, max(2, k // 2))
-        return reciprocal_rank_fusion([text_hits, image_hits])[:k]
+        n = max(self.s.candidate_k, k) if self.reranker and self.s.use_reranker else k
+        text_hits = self.store.search_hybrid(query, n) if self.s.use_hybrid else self.store.search_text(query, n)
+        image_hits = self.store.search_images(query, max(2, n // 4))
+        candidates = reciprocal_rank_fusion([text_hits, image_hits])
+        if self.reranker and self.s.use_reranker and candidates:
+            scores = self.reranker.score(query, [c.get("text") or "image" for c in candidates])
+            for c, sc in zip(candidates, scores):
+                c["rerank_score"] = float(sc)
+            # captionless images have nothing for the cross-encoder to judge: keep their fused position
+            captioned = sorted([c for c in candidates if c.get("text")], key=lambda c: c["rerank_score"], reverse=True)
+            uncaptioned = [c for c in candidates if not c.get("text")]
+            candidates = captioned[: k - min(len(uncaptioned), 1)] + uncaptioned[:1]
+        return candidates[:k]
 
-    def ask(self, question: str, k: int | None = None) -> Answer:
-        contexts = self.retrieve(question, k)
+    def ask(self, question: str, k: int | None = None, history: list[dict] | None = None) -> Answer:
+        query = self.rewrite(question, history)
+        contexts = self.retrieve(query, k)
         if not contexts:
-            return Answer("No documents have been indexed yet.", [], [])
+            return Answer("No documents have been indexed yet.", [], [], query)
         image_numbers = [i for i, c in enumerate(contexts, 1)
                          if c.get("modality") == "image" and c.get("image_path")][: self.s.max_images_in_prompt]
         images = [contexts[i - 1]["image_path"] for i in image_numbers]
         text = self.llm.complete(SYSTEM, build_prompt(question, contexts, image_numbers), images=images)
-        return Answer(text, extract_citations(text, contexts), contexts)
+        return Answer(text, extract_citations(text, contexts), contexts, query)

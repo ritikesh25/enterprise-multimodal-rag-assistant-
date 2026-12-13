@@ -7,6 +7,7 @@ from PIL import Image
 from qdrant_client import QdrantClient
 
 from rag.config import Settings
+from rag.embeddings import Sparse
 from rag.store import VectorStore
 
 
@@ -29,13 +30,36 @@ class FakeEmbedder:
     def embed_clip_image(self, paths):
         return [self._vec("revenue chart") for _ in paths]
 
+    def _sparse(self, text: str) -> Sparse:
+        counts: dict[int, float] = {}
+        for w in text.lower().split():
+            i = int(hashlib.md5(w.strip(".,|:?").encode()).hexdigest(), 16) % 10_000
+            counts[i] = counts.get(i, 0.0) + 1.0
+        return Sparse(list(counts), list(counts.values()))
+
+    def embed_sparse(self, texts):
+        return [self._sparse(t) for t in texts]
+
+    def embed_sparse_query(self, text):
+        return self._sparse(text)
+
+
+class FakeReranker:
+    """Scores by query-term overlap, so the test can check reordering."""
+
+    def score(self, query, documents):
+        q = set(query.lower().split())
+        return [len(q & set(d.lower().replace("|", " ").split())) for d in documents]
+
 
 class FakeLLM:
     def __init__(self):
         self.calls = []
 
     def complete(self, system, user, images=None):
-        self.calls.append({"user": user, "images": images or []})
+        self.calls.append({"system": system, "user": user, "images": images or []})
+        if "Standalone query" in user:
+            return "What was revenue in Q3?"
         if "Describe this image" in user:
             return "Bar chart of quarterly revenue growth"
         return "Q3 revenue was 120 [1]. The chart shows growth [2]."
@@ -49,6 +73,11 @@ def settings(tmp_path):
 @pytest.fixture
 def store():
     return VectorStore(QdrantClient(":memory:"), "test", FakeEmbedder())
+
+
+@pytest.fixture
+def reranker():
+    return FakeReranker()
 
 
 @pytest.fixture

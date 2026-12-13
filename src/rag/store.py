@@ -1,39 +1,58 @@
-"""Qdrant vector store wrapper (dense vectors via FastEmbed)."""
+"""Qdrant store with two named vectors per point:
+- "text": BGE embedding of the chunk text (prose, table markdown, or image caption)
+- "clip": CLIP image embedding (image chunks only), queried with CLIP text embeddings
+"""
 from qdrant_client import QdrantClient, models
 
-from .config import Settings
-from .ingest import Chunk
+from .chunking import Chunk
+from .embeddings import Embedder
+
+TEXT, CLIP = "text", "clip"
 
 
 class VectorStore:
-    def __init__(self, settings: Settings, client: QdrantClient | None = None):
-        self.s = settings
-        self.client = client or QdrantClient(url=settings.qdrant_url)
-        self.client.set_model(settings.embed_model)
+    def __init__(self, client: QdrantClient, collection: str, embedder: Embedder):
+        self.client, self.collection, self.emb = client, collection, embedder
 
-    def _ensure_collection(self) -> None:
-        if not self.client.collection_exists(self.s.collection):
-            self.client.create_collection(
-                self.s.collection, vectors_config=self.client.get_fastembed_vector_params()
-            )
+    def ensure_collection(self) -> None:
+        if self.client.collection_exists(self.collection):
+            return
+        self.client.create_collection(
+            self.collection,
+            vectors_config={
+                TEXT: models.VectorParams(size=self.emb.text_dim, distance=models.Distance.COSINE),
+                CLIP: models.VectorParams(size=self.emb.clip_dim, distance=models.Distance.COSINE),
+            },
+        )
 
     def add(self, chunks: list[Chunk]) -> int:
         if not chunks:
             return 0
-        self._ensure_collection()
-        self.client.add(
-            collection_name=self.s.collection,
-            documents=[c.text for c in chunks],
-            metadata=[{"source": c.source, "page": c.page, "modality": c.modality, **c.metadata} for c in chunks],
-            ids=[c.id for c in chunks],
-        )
-        return len(chunks)
+        self.ensure_collection()
+        text_vecs = self.emb.embed_text([c.text or f"Image from {c.source}" for c in chunks])
+        images = [c for c in chunks if c.modality == "image" and c.image_path]
+        clip_vecs = dict(zip([c.id for c in images], self.emb.embed_clip_image([c.image_path for c in images]))) if images else {}
+        points = []
+        for c, tv in zip(chunks, text_vecs):
+            vector = {TEXT: tv}
+            if c.id in clip_vecs:
+                vector[CLIP] = clip_vecs[c.id]
+            points.append(models.PointStruct(id=c.id, vector=vector, payload=c.payload()))
+        self.client.upsert(self.collection, points=points)
+        return len(points)
 
-    def search(self, query: str, k: int) -> list[dict]:
-        if not self.client.collection_exists(self.s.collection):
+    def _query(self, vector: list[float], using: str, k: int, flt: models.Filter | None = None) -> list[dict]:
+        res = self.client.query_points(self.collection, query=vector, using=using, limit=k,
+                                       query_filter=flt, with_payload=True)
+        return [{"id": str(p.id), "score": p.score, **(p.payload or {})} for p in res.points]
+
+    def search_text(self, query: str, k: int) -> list[dict]:
+        if not self.client.collection_exists(self.collection):
             return []
-        hits = self.client.query(self.s.collection, query_text=query, limit=k)
-        return [
-            {"text": h.document, "score": h.score, **{x: v for x, v in h.metadata.items() if x != "document"}}
-            for h in hits
-        ]
+        return self._query(self.emb.embed_text([query])[0], TEXT, k)
+
+    def search_images(self, query: str, k: int) -> list[dict]:
+        if not self.client.collection_exists(self.collection):
+            return []
+        only_images = models.Filter(must=[models.FieldCondition(key="modality", match=models.MatchValue(value="image"))])
+        return self._query(self.emb.embed_clip_text([query])[0], CLIP, k, only_images)

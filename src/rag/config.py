@@ -15,10 +15,17 @@ class Settings(BaseSettings):
 
     qdrant_url: str = "http://localhost:6333"
     collection: str = "enterprise_docs"
+    image_dir: str = "data/images"
+
     embed_model: str = "BAAI/bge-small-en-v1.5"
+    clip_text_model: str = "Qdrant/clip-ViT-B-32-text"
+    clip_image_model: str = "Qdrant/clip-ViT-B-32-vision"
+
     chunk_size: int = 800
     chunk_overlap: int = 120
-    top_k: int = 5
+    top_k: int = 6
+    max_images_in_prompt: int = 3
+    caption_images: bool = True
 
 
 @lru_cache

@@ -39,9 +39,12 @@ for role, content in st.session_state.history:
 if question := st.chat_input("Ask about your documents, tables or charts"):
     st.chat_message("user").markdown(question)
     with st.spinner("Retrieving and generating..."):
-        data = httpx.post(f"{API}/query", json={"question": question}, timeout=300).json()
+        history = [{"role": r, "content": c} for r, c in st.session_state.history]
+        data = httpx.post(f"{API}/query", json={"question": question, "history": history}, timeout=300).json()
     with st.chat_message("assistant"):
         st.markdown(data["answer"])
+        if data.get("search_query") and data["search_query"] != question:
+            st.caption(f"Searched for: {data['search_query']}")
         if data["citations"]:
             st.markdown("**Sources:** " + ", ".join(
                 f"{ICON.get(c['modality'], '📄')} [{c['n']}] {c['source']} p.{c['page']}" for c in data["citations"]))
@@ -50,7 +53,8 @@ if question := st.chat_input("Ask about your documents, tables or charts"):
                     show_image(c["image_path"])
         with st.expander("Retrieved context"):
             for i, c in enumerate(data["contexts"], 1):
-                st.markdown(f"**{ICON.get(c.get('modality'), '📄')} [{i}] {c['source']} p.{c['page']}**")
+                score = f" · rerank {c['rerank_score']:.2f}" if "rerank_score" in c else ""
+                st.markdown(f"**{ICON.get(c.get('modality'), '📄')} [{i}] {c['source']} p.{c['page']}**{score}")
                 if c.get("modality") == "image":
                     show_image(c.get("image_path"))
                 st.markdown(c.get("text") or "_(no caption)_")

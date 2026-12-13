@@ -1,6 +1,12 @@
-"""Provider-agnostic multimodal LLM interface: cloud (Anthropic, OpenAI) or local (Ollama)."""
+"""Provider-agnostic multimodal LLM interface: cloud (Anthropic, OpenAI) or local (Ollama).
+
+Every provider supports blocking `complete`, token `stream`, and records `last_usage` (input/output tokens)
+for tracing and cost tracking.
+"""
 import base64
+import json
 import mimetypes
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
 
@@ -22,7 +28,11 @@ def _b64(path: str) -> tuple[str, str]:
 
 
 class LLM(Protocol):
+    model: str
+    last_usage: dict
+
     def complete(self, system: str, user: str, images: list[str] | None = None) -> str: ...
+    def stream(self, system: str, user: str, images: list[str] | None = None) -> Iterator[str]: ...
 
 
 class AnthropicLLM:
@@ -30,17 +40,29 @@ class AnthropicLLM:
         import anthropic
 
         self.client = anthropic.Anthropic(api_key=s.anthropic_api_key)
-        self.model = s.llm_model
+        self.model, self.last_usage = s.llm_model, {}
 
-    def complete(self, system, user, images=None):
+    def _args(self, system, user, images):
         content = []
         for p in images or []:
             data, mime = _b64(p)
             content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
         content.append({"type": "text", "text": user})
-        msg = self.client.messages.create(model=self.model, max_tokens=1024, system=system,
-                                          messages=[{"role": "user", "content": content}])
+        return {"model": self.model, "max_tokens": 1024, "system": system,
+                "messages": [{"role": "user", "content": content}]}
+
+    def _usage(self, u):
+        self.last_usage = {"input": u.input_tokens, "output": u.output_tokens}
+
+    def complete(self, system, user, images=None):
+        msg = self.client.messages.create(**self._args(system, user, images))
+        self._usage(msg.usage)
         return "".join(b.text for b in msg.content if b.type == "text")
+
+    def stream(self, system, user, images=None):
+        with self.client.messages.stream(**self._args(system, user, images)) as s:
+            yield from s.text_stream
+            self._usage(s.get_final_message().usage)
 
 
 class OpenAILLM:
@@ -48,16 +70,29 @@ class OpenAILLM:
         from openai import OpenAI
 
         self.client = OpenAI(api_key=s.openai_api_key)
-        self.model = s.llm_model
+        self.model, self.last_usage = s.llm_model, {}
 
-    def complete(self, system, user, images=None):
+    def _messages(self, system, user, images):
         content = [{"type": "text", "text": user}]
         for p in images or []:
             data, mime = _b64(p)
             content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
-        r = self.client.chat.completions.create(
-            model=self.model, messages=[{"role": "system", "content": system}, {"role": "user", "content": content}])
+        return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+
+    def complete(self, system, user, images=None):
+        r = self.client.chat.completions.create(model=self.model, messages=self._messages(system, user, images))
+        self.last_usage = {"input": r.usage.prompt_tokens, "output": r.usage.completion_tokens} if r.usage else {}
         return r.choices[0].message.content or ""
+
+    def stream(self, system, user, images=None):
+        chunks = self.client.chat.completions.create(model=self.model, stream=True,
+                                                     stream_options={"include_usage": True},
+                                                     messages=self._messages(system, user, images))
+        for ch in chunks:
+            if ch.usage:
+                self.last_usage = {"input": ch.usage.prompt_tokens, "output": ch.usage.completion_tokens}
+            if ch.choices and ch.choices[0].delta.content:
+                yield ch.choices[0].delta.content
 
 
 class OllamaLLM:
@@ -65,17 +100,34 @@ class OllamaLLM:
 
     def __init__(self, s: Settings):
         self.base = s.ollama_base_url.rstrip("/")
-        self.model = s.llm_model
+        self.model, self.last_usage = s.llm_model, {}
 
-    def complete(self, system, user, images=None):
+    def _body(self, system, user, images, stream):
         msg = {"role": "user", "content": user}
         if images:
             msg["images"] = [_b64(p)[0] for p in images]
-        r = httpx.post(f"{self.base}/api/chat", timeout=300,
-                       json={"model": self.model, "stream": False,
-                             "messages": [{"role": "system", "content": system}, msg]})
+        return {"model": self.model, "stream": stream, "messages": [{"role": "system", "content": system}, msg]}
+
+    def _usage(self, d):
+        self.last_usage = {"input": d.get("prompt_eval_count", 0), "output": d.get("eval_count", 0)}
+
+    def complete(self, system, user, images=None):
+        r = httpx.post(f"{self.base}/api/chat", json=self._body(system, user, images, False), timeout=300)
         r.raise_for_status()
+        self._usage(r.json())
         return r.json()["message"]["content"]
+
+    def stream(self, system, user, images=None):
+        with httpx.stream("POST", f"{self.base}/api/chat", json=self._body(system, user, images, True), timeout=300) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                d = json.loads(line)
+                if d.get("done"):
+                    self._usage(d)
+                elif d.get("message", {}).get("content"):
+                    yield d["message"]["content"]
 
 
 def get_llm(s: Settings) -> LLM:

@@ -1,6 +1,15 @@
 # Enterprise Multimodal RAG Assistant
 
-Ask questions over enterprise documents (PDFs, tables, images, and later audio) and get grounded answers with page-level citations. Provider-agnostic: run on a cloud LLM (Anthropic, OpenAI) or fully offline with Ollama.
+[![CI](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml/badge.svg)](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml)
+
+Ask questions over enterprise documents (PDFs, tables, charts, images and meeting recordings) and get grounded, streamed answers with citations to the exact page, table, chart or timestamp. Provider-agnostic: run on a cloud LLM (Anthropic, OpenAI) or fully offline with Ollama.
+
+**Highlights**
+- Multimodal ingestion: PDF prose, tables (as markdown), embedded charts and images (vision captions + CLIP), standalone images, and audio (Whisper, timestamped).
+- Hybrid retrieval: dense BGE + BM25 sparse vectors fused in Qdrant, CLIP image search, cross-encoder reranking, follow-up query rewriting.
+- Grounded generation: numbered citations, retrieved images passed to the multimodal LLM, "I don't know" when the context is missing.
+- Measured, not guessed: a golden-set evaluation with ablations runs on real models in CI and gates merges on recall.
+- Production-minded: streaming (SSE), per-stage latency and token tracing with optional Langfuse, Docker images published to GHCR, deploy guide.
 
 ## Architecture
 
@@ -33,6 +42,12 @@ Every stage has a switch (`USE_HYBRID`, `USE_RERANKER`, `REWRITE_QUERIES`) so th
 
 > Upgrading from M2: the collection now has a BM25 sparse vector, so delete `qdrant_storage/` and re-ingest.
 
+## Results
+
+Retrieval on the 15-question golden set over 5 PDFs, two of which are near-duplicate distractors (last year's report, a superseded draft policy with look-alike control IDs). Numbers come from the `retrieval-eval` CI job with the real models.
+
+RESULTS_TABLE
+
 ## Quick start
 
 ```bash
@@ -48,7 +63,7 @@ docker compose up --build     # UI on :8501, API on :8000
 - [x] M2: Tables and images (table markdown, vision captions, CLIP image embeddings, multimodal answers)
 - [x] M3: Hybrid dense + sparse search, RRF, cross-encoder reranking, query rewriting
 - [x] M4: Evaluation harness (retrieval metrics + LLM-judged RAGAS-style metrics) with ablations in CI
-- [ ] M5: Tracing (Langfuse), audio ingestion, demo video, cloud deploy
+- [x] M5: Streaming, tracing (Langfuse), audio ingestion, distractor-hardened eval, Docker publishing and deploy guide
 
 ## Evaluation
 
@@ -63,6 +78,20 @@ PYTHONPATH=src python -m rag.evaluation                    # + faithfulness, ans
 - **Generation metrics:** LLM-as-judge versions of the RAGAS metrics (faithfulness, answer correctness, context relevance). They work with any configured provider, including a local Ollama judge. Each run also writes `ragas_dataset.jsonl` in the RAGAS schema, so you can score the same answers with the `ragas` library.
 - **Ablations:** every run compares `dense`, `hybrid` (dense + BM25) and `hybrid_rerank` (+ cross-encoder) and writes `eval/results/results.md`.
 - **CI gate:** the `retrieval-eval` job runs the real models on every push, posts the ablation table to the job summary, and fails if recall@5 drops below 0.8.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /ingest` | Upload a PDF, image or (with `ENABLE_AUDIO=true`) audio file |
+| `POST /query` | `{question, history?, top_k?}` returns answer, citations, contexts, rewritten query and trace |
+| `POST /query/stream` | Same, as server-sent events: `context`, then `token`s, then `done` with citations and trace |
+| `GET /images/{name}` | Extracted image for a citation |
+| `GET /health` | Provider, model and supported file types |
+
+## Deploy
+
+See [docs/DEPLOY.md](docs/DEPLOY.md): one-command VM deploy with the published GHCR image, or managed containers with Qdrant Cloud.
 
 ## Tests
 

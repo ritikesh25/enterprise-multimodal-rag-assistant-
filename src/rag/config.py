@@ -20,10 +20,16 @@ class Settings(BaseSettings):
     embed_model: str = "BAAI/bge-small-en-v1.5"
     clip_text_model: str = "Qdrant/clip-ViT-B-32-text"
     clip_image_model: str = "Qdrant/clip-ViT-B-32-vision"
+    sparse_model: str = "Qdrant/bm25"
+    rerank_model: str = "BAAI/bge-reranker-base"
 
     chunk_size: int = 800
     chunk_overlap: int = 120
     top_k: int = 6
+    candidate_k: int = 20  # retrieved before reranking
+    use_hybrid: bool = True  # dense + BM25; False = dense only (for ablations)
+    use_reranker: bool = True
+    rewrite_queries: bool = True  # turn follow-ups into standalone questions
     max_images_in_prompt: int = 3
     caption_images: bool = True
 

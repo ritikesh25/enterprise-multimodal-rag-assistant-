@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from qdrant_client import QdrantClient
 
 from rag.config import get_settings
-from rag.embeddings import FastEmbedder
+from rag.embeddings import CrossEncoderReranker, FastEmbedder
 from rag.indexer import Indexer
 from rag.llm import get_llm
 from rag.parsing import IMAGE_SUFFIXES
@@ -17,17 +17,24 @@ from rag.store import VectorStore
 
 app = FastAPI(title="Enterprise Multimodal RAG Assistant")
 settings = get_settings()
-embedder = FastEmbedder(settings.embed_model, settings.clip_text_model, settings.clip_image_model)
+embedder = FastEmbedder(settings.embed_model, settings.clip_text_model, settings.clip_image_model, settings.sparse_model)
 store = VectorStore(QdrantClient(url=settings.qdrant_url), settings.collection, embedder)
 llm = get_llm(settings)
 indexer = Indexer(settings, store, llm)
-pipeline = RAGPipeline(settings, store, llm)
+reranker = CrossEncoderReranker(settings.rerank_model) if settings.use_reranker else None
+pipeline = RAGPipeline(settings, store, llm, reranker)
 SUPPORTED = {".pdf"} | IMAGE_SUFFIXES
+
+
+class Message(BaseModel):
+    role: str
+    content: str
 
 
 class Query(BaseModel):
     question: str
     top_k: int | None = None
+    history: list[Message] = []
 
 
 @app.get("/health")
@@ -49,8 +56,8 @@ async def ingest(file: UploadFile):
 
 @app.post("/query")
 def query(q: Query):
-    a = pipeline.ask(q.question, q.top_k)
-    return {"answer": a.text, "citations": a.citations, "contexts": a.contexts}
+    a = pipeline.ask(q.question, q.top_k, [m.model_dump() for m in q.history])
+    return {"answer": a.text, "citations": a.citations, "contexts": a.contexts, "search_query": a.search_query}
 
 
 @app.get("/images/{name}")

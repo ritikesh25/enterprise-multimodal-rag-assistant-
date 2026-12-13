@@ -3,18 +3,26 @@ import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from qdrant_client import QdrantClient
 
 from rag.config import get_settings
-from rag.ingest import load_pdf
+from rag.embeddings import FastEmbedder
+from rag.indexer import Indexer
 from rag.llm import get_llm
+from rag.parsing import IMAGE_SUFFIXES
 from rag.pipeline import RAGPipeline
 from rag.store import VectorStore
 
 app = FastAPI(title="Enterprise Multimodal RAG Assistant")
 settings = get_settings()
-store = VectorStore(settings)
-pipeline = RAGPipeline(settings, store, get_llm(settings))
+embedder = FastEmbedder(settings.embed_model, settings.clip_text_model, settings.clip_image_model)
+store = VectorStore(QdrantClient(url=settings.qdrant_url), settings.collection, embedder)
+llm = get_llm(settings)
+indexer = Indexer(settings, store, llm)
+pipeline = RAGPipeline(settings, store, llm)
+SUPPORTED = {".pdf"} | IMAGE_SUFFIXES
 
 
 class Query(BaseModel):
@@ -29,17 +37,26 @@ def health():
 
 @app.post("/ingest")
 async def ingest(file: UploadFile):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(400, "Milestone 1 supports PDF files only")
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in SUPPORTED:
+        raise HTTPException(400, f"Supported types: {sorted(SUPPORTED)}")
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / Path(file.filename).name
         with dest.open("wb") as f:
             shutil.copyfileobj(file.file, f)
-        chunks = load_pdf(dest, settings.chunk_size, settings.chunk_overlap)
-    return {"file": file.filename, "chunks_indexed": store.add(chunks)}
+        return indexer.index_file(dest)
 
 
 @app.post("/query")
 def query(q: Query):
     a = pipeline.ask(q.question, q.top_k)
     return {"answer": a.text, "citations": a.citations, "contexts": a.contexts}
+
+
+@app.get("/images/{name}")
+def image(name: str):
+    root = Path(settings.image_dir).resolve()
+    path = (root / name).resolve()
+    if path.parent != root or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path)

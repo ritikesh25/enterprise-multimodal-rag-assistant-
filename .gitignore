@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 qdrant_storage/
 .pytest_cache/
+eval/results/

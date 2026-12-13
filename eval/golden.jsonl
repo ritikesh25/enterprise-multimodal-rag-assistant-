@@ -1,0 +1,15 @@
+{"question": "What was Acme's total revenue in 2025?", "reference": "$48.6 million, up 18% year over year.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 1}]}
+{"question": "What was revenue in Q3 2025?", "reference": "$12.9 million.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 1}]}
+{"question": "Which quarter of 2025 had the highest revenue?", "reference": "Q4 2025, with $13.6 million.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 1}]}
+{"question": "What was the operating margin?", "reference": "21%.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 1}]}
+{"question": "Where is the new headquarters and when does it open?", "reference": "Austin, Texas, opening in March 2026.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 1}]}
+{"question": "Which region has the highest customer churn?", "reference": "APAC, at 7.8%.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 2}]}
+{"question": "What is the churn rate in Europe?", "reference": "5.1%.", "relevant": [{"source": "acme_annual_report_2025.pdf", "page": 2, "modality": "image"}]}
+{"question": "What does control SEC-4471 require?", "reference": "Multi-factor authentication for all remote access, including VPN and SaaS admin consoles.", "relevant": [{"source": "it_security_policy.pdf", "page": 1}]}
+{"question": "SEC-2208", "reference": "Passwords of at least 14 characters, rotated every 90 days for privileged accounts.", "relevant": [{"source": "it_security_policy.pdf", "page": 1}]}
+{"question": "How quickly must security incidents be reported?", "reference": "Within 24 hours of discovery, to the SOC via the incident portal.", "relevant": [{"source": "it_security_policy.pdf", "page": 1}]}
+{"question": "How long are financial records retained?", "reference": "7 years.", "relevant": [{"source": "it_security_policy.pdf", "page": 2}]}
+{"question": "How long do we keep access logs?", "reference": "1 year.", "relevant": [{"source": "it_security_policy.pdf", "page": 2}]}
+{"question": "How many vacation days do employees get?", "reference": "24 days of paid time off per year, accrued monthly.", "relevant": [{"source": "hr_handbook.pdf", "page": 1}]}
+{"question": "How long is parental leave?", "reference": "16 weeks, fully paid.", "relevant": [{"source": "hr_handbook.pdf", "page": 1}]}
+{"question": "How many days a week must I be in the office?", "reference": "At least two days per week; core hours are 10am to 3pm.", "relevant": [{"source": "hr_handbook.pdf", "page": 1}]}

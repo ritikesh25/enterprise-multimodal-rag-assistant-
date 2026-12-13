@@ -1,0 +1,13 @@
+# Production overrides: pull the published image instead of building, restart on failure, persist data.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  api:
+    image: ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant-:latest
+    build: !reset null
+    restart: unless-stopped
+  ui:
+    image: ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant-:latest
+    build: !reset null
+    restart: unless-stopped
+  qdrant:
+    restart: unless-stopped

@@ -1,12 +1,14 @@
 """Multimodal retrieval -> grounded generation with numbered citations."""
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 from .config import Settings
 from .embeddings import Reranker
 from .fusion import reciprocal_rank_fusion
 from .llm import LLM
 from .store import VectorStore
+from .tracing import Trace
 
 REWRITE_SYSTEM = (
     "Rewrite the user's latest question into a single standalone search query, resolving pronouns and "
@@ -28,10 +30,17 @@ class Answer:
     citations: list[dict]
     contexts: list[dict]
     search_query: str = ""
+    trace: dict = field(default_factory=dict)
+
+
+def fmt_time(seconds: float) -> str:
+    return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
 
 
 def _label(c: dict) -> str:
-    kind = {"table": "table", "image": "image"}.get(c.get("modality", "text"), "text")
+    kind = c.get("modality", "text")
+    if kind == "audio" and "start" in c:
+        return f"audio transcript, source: {c['source']}, {fmt_time(c['start'])}-{fmt_time(c['end'])}"
     return f"{kind}, source: {c['source']}, page {c['page']}"
 
 
@@ -51,7 +60,9 @@ def extract_citations(text: str, contexts: list[dict]) -> list[dict]:
     used = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 0 < int(n) <= len(contexts)})
     return [{"n": n, "source": contexts[n - 1]["source"], "page": contexts[n - 1]["page"],
              "modality": contexts[n - 1].get("modality", "text"),
-             "image_path": contexts[n - 1].get("image_path")} for n in used]
+             "image_path": contexts[n - 1].get("image_path"),
+             **({"start": contexts[n - 1]["start"], "end": contexts[n - 1]["end"]} if "start" in contexts[n - 1] else {})}
+            for n in used]
 
 
 class RAGPipeline:
@@ -83,13 +94,48 @@ class RAGPipeline:
             candidates = captioned[: k - min(len(uncaptioned), 1)] + uncaptioned[:1]
         return candidates[:k]
 
-    def ask(self, question: str, k: int | None = None, history: list[dict] | None = None) -> Answer:
-        query = self.rewrite(question, history)
-        contexts = self.retrieve(query, k)
-        if not contexts:
-            return Answer("No documents have been indexed yet.", [], [], query)
+    def _prepare(self, question: str, k: int | None, history: list[dict] | None, trace: Trace):
+        with trace.span("rewrite", history_turns=len(history or [])) as sp:
+            query = self.rewrite(question, history)
+            sp["query"] = query
+            if query != question:
+                sp["usage"] = dict(getattr(self.llm, "last_usage", {}) or {})
+        with trace.span("retrieve", as_type="retriever", hybrid=self.s.use_hybrid,
+                        rerank=bool(self.reranker and self.s.use_reranker)) as sp:
+            contexts = self.retrieve(query, k)
+            sp["hits"] = [f"{c['source']}#p{c['page']}:{c.get('modality')}" for c in contexts]
         image_numbers = [i for i, c in enumerate(contexts, 1)
                          if c.get("modality") == "image" and c.get("image_path")][: self.s.max_images_in_prompt]
         images = [contexts[i - 1]["image_path"] for i in image_numbers]
-        text = self.llm.complete(SYSTEM, build_prompt(question, contexts, image_numbers), images=images)
-        return Answer(text, extract_citations(text, contexts), contexts, query)
+        return query, contexts, build_prompt(question, contexts, image_numbers), images
+
+    def ask(self, question: str, k: int | None = None, history: list[dict] | None = None) -> Answer:
+        trace = Trace("rag.ask", {"question": question})
+        query, contexts, prompt, images = self._prepare(question, k, history, trace)
+        if not contexts:
+            return Answer("No documents have been indexed yet.", [], [], query, trace.end())
+        with trace.span("generate", as_type="generation", model=getattr(self.llm, "model", None),
+                        images=len(images)) as sp:
+            text = self.llm.complete(SYSTEM, prompt, images=images)
+            sp["usage"] = dict(getattr(self.llm, "last_usage", {}) or {})
+            sp["output"] = text
+        return Answer(text, extract_citations(text, contexts), contexts, query, trace.end({"answer": text}))
+
+    def ask_stream(self, question: str, k: int | None = None, history: list[dict] | None = None) -> Iterator[dict]:
+        """Yields {"type": "context"}, then {"type": "token"}..., then {"type": "done"} with citations and trace."""
+        trace = Trace("rag.ask_stream", {"question": question})
+        query, contexts, prompt, images = self._prepare(question, k, history, trace)
+        yield {"type": "context", "search_query": query, "contexts": contexts}
+        if not contexts:
+            yield {"type": "token", "text": "No documents have been indexed yet."}
+            yield {"type": "done", "citations": [], "trace": trace.end()}
+            return
+        parts: list[str] = []
+        with trace.span("generate", as_type="generation", model=getattr(self.llm, "model", None),
+                        images=len(images)) as sp:
+            for tok in self.llm.stream(SYSTEM, prompt, images=images):
+                parts.append(tok)
+                yield {"type": "token", "text": tok}
+            sp["usage"] = dict(getattr(self.llm, "last_usage", {}) or {})
+        text = "".join(parts)
+        yield {"type": "done", "citations": extract_citations(text, contexts), "trace": trace.end({"answer": text})}

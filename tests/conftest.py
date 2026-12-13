@@ -53,11 +53,20 @@ class FakeReranker:
 
 
 class FakeLLM:
+    model = "fake-llm"
+
     def __init__(self):
         self.calls = []
+        self.last_usage = {}
+
+    def stream(self, system, user, images=None):
+        text = self.complete(system, user, images)
+        for word in text.split(" "):
+            yield word + " "
 
     def complete(self, system, user, images=None):
         self.calls.append({"system": system, "user": user, "images": images or []})
+        self.last_usage = {"input": len(user.split()), "output": 10}
         if "evaluator" in system:
             return '{"supported": 2, "total": 2, "score": 1.0, "relevant": 1, "total": 2}'
         if "Standalone query" in user:

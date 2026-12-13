@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     rewrite_queries: bool = True  # turn follow-ups into standalone questions
     max_images_in_prompt: int = 3
     caption_images: bool = True
+    enable_audio: bool = False
+    whisper_model: str = "base"
 
 
 @lru_cache

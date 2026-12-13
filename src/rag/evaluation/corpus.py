@@ -1,7 +1,8 @@
 """Generate a small, deterministic enterprise corpus with known facts, so retrieval can be scored exactly.
 
-Three PDFs mixing prose, ruled tables and a bar chart image. Facts are spread so that some questions need
-exact-term matching (policy IDs), some need tables, and one needs the chart.
+Three PDFs mixing prose, ruled tables and a bar chart image, plus two distractor PDFs that are semantically
+near-identical but factually different (last year's report; a draft policy with look-alike control IDs).
+Dense embeddings struggle to tell them apart, which is exactly where BM25 and the reranker earn their place.
 """
 import io
 from pathlib import Path
@@ -88,5 +89,28 @@ def build_corpus(out_dir: str | Path) -> list[Path]:
         "Hybrid work: employees work from the office at least two days per week; core hours are 10am to 3pm local time.",
     ])
     paths.append(out / "hr_handbook.pdf")
+    doc.save(str(paths[-1]))
+
+    # --- distractors: never labelled relevant in the golden set ---
+    doc = fitz.open()
+    p1 = doc.new_page()
+    _text(p1, 60, [
+        "Acme Corp Annual Report 2024. Total revenue reached $41.2 million, up 9% year over year. "
+        "Operating margin was 17%. The company continued to operate from its Denver headquarters.",
+    ])
+    _table(p1, 72, 160, [["Quarter", "Revenue ($M)"], ["Q1 2024", "9.6"], ["Q2 2024", "10.1"],
+                         ["Q3 2024", "10.8"], ["Q4 2024", "10.7"]])
+    paths.append(out / "acme_annual_report_2024.pdf")
+    doc.save(str(paths[-1]))
+
+    doc = fitz.open()
+    p1 = doc.new_page()
+    _text(p1, 60, [
+        "DRAFT IT Security Standard (superseded). Control SEC-4417: remote access requires a corporate device "
+        "and a hardware token for VPN connections.",
+        "Control SEC-2280: passwords must be at least 12 characters and are rotated every 180 days.",
+        "Security incidents should be reported to the help desk within 72 hours.",
+    ])
+    paths.append(out / "it_security_standard_draft.pdf")
     doc.save(str(paths[-1]))
     return paths

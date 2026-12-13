@@ -70,6 +70,9 @@ def chunk_elements(elements: list[Element], size: int, overlap: int) -> list[Chu
             chunks += [Chunk(t, el.source, el.page, "text", metadata=el.metadata) for t in split_text(el.text, size, overlap)]
         elif el.modality == "table":
             chunks += [Chunk(t, el.source, el.page, "table", metadata=el.metadata) for t in split_table(el.text, size * 2)]
+        elif el.modality == "audio":
+            # transcript windows are already passage-sized; keep their timestamps for citations
+            chunks.append(Chunk(el.text, el.source, el.page, "audio", metadata=el.metadata))
         elif el.modality == "image":
             # Caption is filled in by the indexer; it makes images searchable by meaning, not only by CLIP.
             chunks.append(Chunk(el.text, el.source, el.page, "image", image_path=el.image_path, metadata=el.metadata))

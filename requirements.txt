@@ -11,3 +11,4 @@ anthropic>=0.40
 openai>=1.50
 streamlit>=1.39
 pytest>=8.3
+langfuse>=3.0

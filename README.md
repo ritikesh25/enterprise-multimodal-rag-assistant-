@@ -46,7 +46,13 @@ Every stage has a switch (`USE_HYBRID`, `USE_RERANKER`, `REWRITE_QUERIES`) so th
 
 Retrieval on the 15-question golden set over 5 PDFs, two of which are near-duplicate distractors (last year's report, a superseded draft policy with look-alike control IDs). Numbers come from the `retrieval-eval` CI job with the real models.
 
-RESULTS_TABLE
+| Config | hit@1 | hit@3 | recall@5 | MRR | nDCG@5 |
+|---|---|---|---|---|---|
+| Dense only (BGE) | 0.400 | 1.000 | 1.000 | 0.667 | 0.752 |
+| Hybrid (BGE + BM25, RRF) | 0.400 | 1.000 | 1.000 | 0.667 | 0.752 |
+| Hybrid + cross-encoder rerank | **0.800** | 0.933 | 0.933 | **0.878** | **0.884** |
+
+Reranking doubles top-1 accuracy (0.40 to 0.80) and lifts MRR by 32%. On this small corpus BM25 does not change the fused ranking yet; a larger corpus with more exact-ID queries is the next step to measure it. CI uses the small `ms-marco-MiniLM-L-6-v2` reranker; the default `bge-reranker-base` is stronger.
 
 ## Quick start
 

@@ -10,7 +10,8 @@ PDF / image ──> parser ─ tables ─> markdown (row split) ─┼─> BGE t
  (PyMuPDF +      └─ images ─> vision-LLM caption ─────┘                      ├─> Qdrant (named vectors)
   pdfplumber)            └──> CLIP image vector ──────────────────────────────┘        │
                                                                                        │
-User ─> Streamlit ─> FastAPI ─> text search (BGE) + image search (CLIP) ─> RRF fusion ─┘
+User ─> Streamlit ─> FastAPI ─> query rewrite ─> hybrid (BGE dense + BM25 sparse, RRF in Qdrant)
+                                                   + image search (CLIP) ─> RRF ─> cross-encoder rerank ─┘
                                     │
                                     └─> multimodal LLM (Anthropic | OpenAI | Ollama-vision)
                                         gets top passages + the retrieved images ─> answer + [n] citations
@@ -21,6 +22,16 @@ User ─> Streamlit ─> FastAPI ─> text search (BGE) + image search (CLIP) �
 - **Images and charts** are indexed twice: a vision-LLM caption (searchable by meaning, with BGE) and a CLIP embedding (searchable by visual similarity in a shared text/image space).
 - **Retrieval** runs both searches and merges them with Reciprocal Rank Fusion, then the actual images are sent to the multimodal LLM, so it reads the chart itself rather than only its caption.
 - **Citations** carry modality, file and page; the UI renders cited images inline.
+
+**How retrieval works**
+1. **Query rewriting:** follow-ups like "and in Q3?" are rewritten by the LLM into a standalone query using the chat history.
+2. **Hybrid search:** dense BGE vectors catch meaning; BM25 sparse vectors (IDF computed by Qdrant) catch exact terms such as policy IDs, product codes and numbers. Qdrant fuses both with Reciprocal Rank Fusion in a single query.
+3. **Image search:** CLIP text-to-image search runs alongside and is merged by RRF.
+4. **Reranking:** the top 20 candidates are re-scored by a cross-encoder (`bge-reranker-base`) that reads query and passage together, and the best 6 go to the LLM.
+
+Every stage has a switch (`USE_HYBRID`, `USE_RERANKER`, `REWRITE_QUERIES`) so the evaluation harness in M4 can measure each one's contribution.
+
+> Upgrading from M2: the collection now has a BM25 sparse vector, so delete `qdrant_storage/` and re-ingest.
 
 ## Quick start
 
@@ -35,7 +46,7 @@ docker compose up --build     # UI on :8501, API on :8000
 
 - [x] M1: PDF text RAG with citations, provider switch, Docker, CI
 - [x] M2: Tables and images (table markdown, vision captions, CLIP image embeddings, multimodal answers)
-- [ ] M3: Hybrid dense + sparse search, RRF, cross-encoder reranking, query rewriting
+- [x] M3: Hybrid dense + sparse search, RRF, cross-encoder reranking, query rewriting
 - [ ] M4: Evaluation harness (RAGAS, recall@k, MRR) in CI with ablation results
 - [ ] M5: Tracing (Langfuse), audio ingestion, demo video, cloud deploy
 

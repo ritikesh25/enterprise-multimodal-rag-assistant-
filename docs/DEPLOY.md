@@ -9,15 +9,15 @@ The demo image (`deploy/space/Dockerfile`) runs everything in one container: emb
 
 Cloud Run scales to zero, so you pay nothing while nobody is using it. The free tier covers 180,000 vCPU-seconds and 360,000 GiB-seconds a month, about 25 hours of active use at 2 vCPU / 4 GiB. Image storage in Artifact Registry costs about $0.25 a month beyond the free 0.5 GB. Set a budget alert in Google Cloud Billing.
 
-One-time setup:
-1. **Gemini key:** create one at https://aistudio.google.com/apikey (free; no card needed). Free-tier prompts may be used by Google to improve its products, which is fine for the public sample documents.
-2. **Google Cloud:** create a project at https://console.cloud.google.com (a card is needed to verify, but the free tier is not charged). Note the project ID.
-3. **Service account:** in IAM & Admin, Service Accounts, create `github-deployer` with roles *Cloud Run Admin*, *Artifact Registry Administrator*, *Service Usage Admin* and *Service Account User*. Under Keys, add a JSON key and download it.
-4. **GitHub repo settings** (Settings, Secrets and variables, Actions):
-   - secret `GCP_SA_KEY` = the whole JSON key file
-   - secret `GEMINI_API_KEY` = the Gemini key
-   - variable `GCP_PROJECT` = the project ID (optional variable `GCP_REGION`, default `us-central1`)
-5. Run "Deploy demo to Google Cloud Run" from the Actions tab. The URL appears in the run summary.
+One-time setup (keyless: no service account key, so it works with the "Secure by Default" policy that blocks key creation):
+1. **Gemini key:** create one at https://aistudio.google.com/apikey and add it as the repository **secret** `GEMINI_API_KEY`. Free-tier prompts may be used by Google to improve its products, which is fine for the public sample documents.
+2. **Google Cloud:** create a project at https://console.cloud.google.com, open Cloud Shell (the `>_` icon), and run
+   `PROJECT_ID=<your-project-id> bash <(curl -sL https://raw.githubusercontent.com/ritikesh25/enterprise-multimodal-rag-assistant-/main/deploy/cloudrun/setup-gcp.sh)`.
+   It enables the APIs, grants the deploy roles, sets up Workload Identity Federation limited to this repository, and prints three values.
+3. **GitHub repository variables:** add `GCP_PROJECT`, `GCP_WIF_PROVIDER` and `GCP_SERVICE_ACCOUNT` with the printed values.
+4. Run "Deploy demo to Google Cloud Run" from the Actions tab. The URL appears in the run summary.
+
+The service is made public with `--no-invoker-iam-check`, which works even where domain-restricted sharing blocks `allUsers`.
 
 Demo safeguards (`DEMO_MODE=true`): the sample corpus is preloaded, uploads are disabled, each visitor gets 10 questions an hour, there are 300 a day in total, questions are capped at 500 characters and answers at 600 tokens, and Cloud Run runs at most one instance. These limits keep the demo inside Gemini's free quota.
 

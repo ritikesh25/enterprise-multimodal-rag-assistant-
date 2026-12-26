@@ -1,6 +1,7 @@
 name: Deploy demo to Google Cloud Run
-# Repository secrets: GCP_SA_KEY (service account JSON key), GEMINI_API_KEY
-# Repository variables: GCP_PROJECT (project ID), optional GCP_REGION (default us-central1)
+# Keyless sign-in (Workload Identity Federation): run deploy/cloudrun/setup-gcp.sh once in Cloud Shell.
+# Repository secret: GEMINI_API_KEY
+# Repository variables: GCP_PROJECT, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT, optional GCP_REGION (default us-central1)
 on:
   push:
     branches: [main]
@@ -9,7 +10,8 @@ concurrency: { group: cloudrun-deploy, cancel-in-progress: true }
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: ${{ vars.GCP_PROJECT != '' }}
+    if: ${{ vars.GCP_PROJECT != '' && vars.GCP_WIF_PROVIDER != '' }}
+    permissions: { contents: read, id-token: write }
     env:
       PROJECT: ${{ vars.GCP_PROJECT }}
       REGION: ${{ vars.GCP_REGION || 'us-central1' }}
@@ -17,7 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: google-github-actions/auth@v2
-        with: { credentials_json: "${{ secrets.GCP_SA_KEY }}" }
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Enable APIs and create the image repository (first run only)
         run: |
@@ -34,9 +38,10 @@ jobs:
       - name: Deploy
         env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
         # max-instances 1 keeps the in-memory rate limiter exact and caps cost; min-instances 0 scales to zero.
+        # --no-invoker-iam-check makes it public without an allUsers grant, which Secure by Default org policies block.
         run: |
           gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
             --port 7860 --memory 4Gi --cpu 2 --min-instances 0 --max-instances 1 --concurrency 20 \
-            --timeout 3600 --session-affinity --cpu-boost --allow-unauthenticated \
+            --timeout 3600 --session-affinity --cpu-boost --no-invoker-iam-check \
             --set-env-vars "GEMINI_API_KEY=$GEMINI_API_KEY"
           echo "### Live demo: $(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format 'value(status.url)')" >> "$GITHUB_STEP_SUMMARY"

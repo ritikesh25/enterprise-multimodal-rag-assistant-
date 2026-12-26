@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml/badge.svg)](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml)
 
+**Live demo:** https://rag-demo-212864689813.us-central1.run.app (sample documents preloaded; may take ~30 s to wake up)
+
+![Answer to a chart question, citing the chart itself](docs/img/demo-chart-answer.png)
+
 Ask questions over enterprise documents (PDFs, tables, charts, images and meeting recordings) and get grounded, streamed answers with citations to the exact page, table, chart or timestamp. Provider-agnostic: run on a cloud LLM (Anthropic, OpenAI, Google Gemini) or fully offline with Ollama.
 
 **Highlights**

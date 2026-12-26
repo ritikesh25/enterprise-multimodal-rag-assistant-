@@ -1,4 +1,4 @@
-"""Provider-agnostic multimodal LLM interface: cloud (Anthropic, OpenAI) or local (Ollama).
+"""Provider-agnostic multimodal LLM interface: cloud (Anthropic, OpenAI, Google Gemini) or local (Ollama).
 
 Every provider supports blocking `complete`, token `stream`, and records `last_usage` (input/output tokens)
 for tracing and cost tracking.
@@ -130,8 +130,47 @@ class OllamaLLM:
                     yield d["message"]["content"]
 
 
+class GeminiLLM:
+    """Google Gemini via the google-genai SDK. Flash-Lite models are multimodal and have a free tier."""
+
+    def __init__(self, s: Settings, client=None):
+        if client is None:
+            from google import genai
+
+            client = genai.Client(api_key=s.gemini_api_key)
+        self.client = client
+        self.model, self.last_usage, self.max_tokens = s.llm_model, {}, s.max_output_tokens
+
+    def _request(self, system, user, images):
+        from google.genai import types
+
+        parts = []
+        for p in images or []:
+            data, mime = _b64(p)
+            parts.append(types.Part.from_bytes(data=base64.b64decode(data), mime_type=mime))
+        parts.append(types.Part.from_text(text=user))
+        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=self.max_tokens)
+        return {"model": self.model, "contents": [types.Content(role="user", parts=parts)], "config": config}
+
+    def _usage(self, u):
+        if u is not None:
+            self.last_usage = {"input": u.prompt_token_count or 0, "output": u.candidates_token_count or 0}
+
+    def complete(self, system, user, images=None):
+        r = self.client.models.generate_content(**self._request(system, user, images))
+        self._usage(r.usage_metadata)
+        return r.text or ""
+
+    def stream(self, system, user, images=None):
+        for chunk in self.client.models.generate_content_stream(**self._request(system, user, images)):
+            self._usage(chunk.usage_metadata)
+            if chunk.text:
+                yield chunk.text
+
+
 def get_llm(s: Settings) -> LLM:
-    return {"anthropic": AnthropicLLM, "openai": OpenAILLM, "ollama": OllamaLLM}[s.llm_provider](s)
+    providers = {"anthropic": AnthropicLLM, "openai": OpenAILLM, "gemini": GeminiLLM, "ollama": OllamaLLM}
+    return providers[s.llm_provider](s)
 
 
 def caption_image(llm: LLM, path: str) -> str:

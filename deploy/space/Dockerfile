@@ -1,5 +1,5 @@
-# Single-container public demo for Hugging Face Spaces (free CPU tier: 2 vCPU, 16 GB RAM).
-# Embedded Qdrant on local disk, FastAPI on 127.0.0.1:8000, Streamlit on the public port 7860.
+# Single-container public demo (Google Cloud Run or a Hugging Face Docker Space).
+# Embedded Qdrant on local disk, FastAPI on 127.0.0.1:8000, Streamlit on $PORT (default 7860).
 FROM python:3.12-slim
 RUN useradd -m -u 1000 user
 USER user
@@ -11,7 +11,7 @@ COPY --chown=user requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
 
 ENV DEMO_MODE=true \
-    LLM_PROVIDER=anthropic LLM_MODEL=claude-haiku-5-5 MAX_OUTPUT_TOKENS=600 \
+    LLM_PROVIDER=gemini LLM_MODEL=gemini-3.5-flash-lite MAX_OUTPUT_TOKENS=600 \
     QDRANT_PATH=/home/user/app/data/qdrant IMAGE_DIR=/home/user/app/data/images \
     RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2 \
     RATE_LIMIT_PER_IP=10 DAILY_QUESTION_CAP=300 \

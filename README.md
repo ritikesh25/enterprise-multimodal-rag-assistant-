@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml/badge.svg)](https://github.com/ritikesh25/enterprise-multimodal-rag-assistant-/actions/workflows/ci.yml)
 
-Ask questions over enterprise documents (PDFs, tables, charts, images and meeting recordings) and get grounded, streamed answers with citations to the exact page, table, chart or timestamp. Provider-agnostic: run on a cloud LLM (Anthropic, OpenAI) or fully offline with Ollama.
+Ask questions over enterprise documents (PDFs, tables, charts, images and meeting recordings) and get grounded, streamed answers with citations to the exact page, table, chart or timestamp. Provider-agnostic: run on a cloud LLM (Anthropic, OpenAI, Google Gemini) or fully offline with Ollama.
 
 **Highlights**
 - Multimodal ingestion: PDF prose, tables (as markdown), embedded charts and images (vision captions + CLIP), standalone images, and audio (Whisper, timestamped).
@@ -97,7 +97,7 @@ PYTHONPATH=src python -m rag.evaluation                    # + faithfulness, ans
 
 ## Deploy
 
-A free public demo runs on Hugging Face Spaces (one container, preloaded sample documents, rate limited); setup is in [docs/DEPLOY.md](docs/DEPLOY.md#free-public-demo-hugging-face-spaces).
+A free public demo runs on Google Cloud Run with the Gemini free tier (one container, preloaded sample documents, rate limited); setup is in [docs/DEPLOY.md](docs/DEPLOY.md#free-public-demo-google-cloud-run--gemini-free-tier).
 
 
 See [docs/DEPLOY.md](docs/DEPLOY.md): one-command VM deploy with the published GHCR image, or managed containers with Qdrant Cloud.

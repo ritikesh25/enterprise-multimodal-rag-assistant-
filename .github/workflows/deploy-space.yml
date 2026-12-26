@@ -1,6 +1,6 @@
 name: Deploy demo to Hugging Face Spaces
 # Needs: repository secret HF_TOKEN (write token) and repository variable HF_SPACE (e.g. yourname/enterprise-rag-demo).
-# Optional secret ANTHROPIC_API_KEY: copied into the Space's secrets on each deploy.
+# Note: since 2026, Docker Spaces need a Hugging Face PRO plan. Secret GEMINI_API_KEY is copied into the Space.
 on:
   push:
     branches: [main]
@@ -24,7 +24,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_SPACE: ${{ vars.HF_SPACE }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           pip install -q huggingface_hub
           python - <<'PY'
@@ -32,8 +32,8 @@ jobs:
           from huggingface_hub import HfApi
           api, space = HfApi(token=os.environ["HF_TOKEN"]), os.environ["HF_SPACE"]
           api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
-          if os.environ.get("ANTHROPIC_API_KEY"):
-              api.add_space_secret(space, "ANTHROPIC_API_KEY", os.environ["ANTHROPIC_API_KEY"])
+          if os.environ.get("GEMINI_API_KEY"):
+              api.add_space_secret(space, "GEMINI_API_KEY", os.environ["GEMINI_API_KEY"])
           api.upload_folder(folder_path="space", repo_id=space, repo_type="space",
                             commit_message=f"Deploy {os.environ.get('GITHUB_SHA', '')[:7]}")
           print(f"Deployed: https://huggingface.co/spaces/{space}")

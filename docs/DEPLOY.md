@@ -3,19 +3,25 @@
 Every push to `main` publishes a Docker image to GitHub Container Registry
 (`ghcr.io/ritikesh25/enterprise-multimodal-rag-assistant`), built by `.github/workflows/docker.yml`.
 
-## Free public demo: Hugging Face Spaces
+## Free public demo: Google Cloud Run + Gemini free tier
 
-The free CPU Space (2 vCPU, 16 GB RAM) fits the whole stack in one container: embedded Qdrant on local disk, FastAPI and Streamlit, with all models baked into the image (`deploy/space/Dockerfile`). Pushes to `main` redeploy it through `.github/workflows/deploy-space.yml`.
+The demo image (`deploy/space/Dockerfile`) runs everything in one container: embedded Qdrant on local disk, FastAPI and Streamlit, with all models baked in. It uses Google's free Gemini API (`gemini-3.5-flash-lite`, multimodal). `.github/workflows/deploy-cloudrun.yml` builds it and deploys it to Cloud Run on every push to `main`.
+
+Cloud Run scales to zero, so you pay nothing while nobody is using it. The free tier covers 180,000 vCPU-seconds and 360,000 GiB-seconds a month, about 25 hours of active use at 2 vCPU / 4 GiB. Image storage in Artifact Registry costs about $0.25 a month beyond the free 0.5 GB. Set a budget alert in Google Cloud Billing.
 
 One-time setup:
-1. Create a Hugging Face account and a **write** access token (Settings, Access Tokens).
-2. In this GitHub repo, under Settings, Secrets and variables, Actions:
-   - secret `HF_TOKEN` = the token
-   - secret `ANTHROPIC_API_KEY` = your API key (the workflow copies it into the Space's secrets)
-   - variable `HF_SPACE` = `<hf-username>/enterprise-rag-demo`
-3. Run the workflow from the Actions tab (or push to `main`). The first build takes about 10 minutes.
+1. **Gemini key:** create one at https://aistudio.google.com/apikey (free; no card needed). Free-tier prompts may be used by Google to improve its products, which is fine for the public sample documents.
+2. **Google Cloud:** create a project at https://console.cloud.google.com (a card is needed to verify, but the free tier is not charged). Note the project ID.
+3. **Service account:** in IAM & Admin, Service Accounts, create `github-deployer` with roles *Cloud Run Admin*, *Artifact Registry Administrator*, *Service Usage Admin* and *Service Account User*. Under Keys, add a JSON key and download it.
+4. **GitHub repo settings** (Settings, Secrets and variables, Actions):
+   - secret `GCP_SA_KEY` = the whole JSON key file
+   - secret `GEMINI_API_KEY` = the Gemini key
+   - variable `GCP_PROJECT` = the project ID (optional variable `GCP_REGION`, default `us-central1`)
+5. Run "Deploy demo to Google Cloud Run" from the Actions tab. The URL appears in the run summary.
 
-Demo safeguards (`DEMO_MODE=true`): the sample corpus is preloaded, uploads are disabled, each visitor gets 10 questions an hour, there are 300 questions a day in total, questions are capped at 500 characters, answers at 600 tokens, and it uses a small, cheap model (`claude-haiku-5-5`). With those caps the worst case is roughly 300 questions × ~4k tokens a day; set a monthly spend limit in the Anthropic console as a hard stop. Free Spaces sleep after 48 hours without visitors and wake on the next visit.
+Demo safeguards (`DEMO_MODE=true`): the sample corpus is preloaded, uploads are disabled, each visitor gets 10 questions an hour, there are 300 a day in total, questions are capped at 500 characters and answers at 600 tokens, and Cloud Run runs at most one instance. These limits keep the demo inside Gemini's free quota.
+
+Hugging Face Spaces is still supported by `.github/workflows/deploy-space.yml` (secret `HF_TOKEN`, `GEMINI_API_KEY`, variable `HF_SPACE`), but since 2026 Docker Spaces need a Hugging Face PRO plan.
 
 ## Option A: a single cloud VM (simplest, about $10-20/month)
 

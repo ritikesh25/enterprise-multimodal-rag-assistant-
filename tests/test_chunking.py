@@ -23,3 +23,9 @@ def test_rrf_rewards_agreement():
     a = [{"id": "x"}, {"id": "y"}]
     b = [{"id": "y"}, {"id": "z"}]
     assert [r["id"] for r in reciprocal_rank_fusion([a, b])][0] == "y"
+
+
+def test_grouped_citations_are_parsed():
+    from rag.pipeline import extract_citations
+    ctx = [{"source": "a.pdf", "page": i, "text": "x"} for i in (1, 2, 3)]
+    assert [c["n"] for c in extract_citations("Q4 was highest [1, 2]. Also [3].", ctx)] == [1, 2, 3]

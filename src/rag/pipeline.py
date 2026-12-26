@@ -57,7 +57,9 @@ def build_prompt(question: str, contexts: list[dict], image_numbers: list[int]) 
 
 
 def extract_citations(text: str, contexts: list[dict]) -> list[dict]:
-    used = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 0 < int(n) <= len(contexts)})
+    # Accept [2], [1][2] and grouped forms like [1, 2] that some models (e.g. Gemini) prefer
+    nums = [int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text) for n in re.split(r"\s*,\s*", group)]
+    used = sorted({n for n in nums if 0 < n <= len(contexts)})
     return [{"n": n, "source": contexts[n - 1]["source"], "page": contexts[n - 1]["page"],
              "modality": contexts[n - 1].get("modality", "text"),
              "image_path": contexts[n - 1].get("image_path"),
